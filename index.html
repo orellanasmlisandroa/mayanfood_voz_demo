@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mayanfood: demo de pedidos por voz</title><style>
+*{box-sizing:border-box}body{margin:0;background:#1E0F0B;color:#FFF4E0;font:16px/1.45 system-ui,sans-serif}main{max-width:640px;margin:0 auto;padding:16px}h1{margin:0;font-size:28px}h2{font-size:20px}.n{color:#FFC44D;margin:4px 0 12px}
+#chat{background:#311A13;border-radius:16px;padding:12px;height:340px;overflow:auto;display:flex;flex-direction:column;gap:8px}.a,.c{padding:9px 12px;border-radius:12px;max-width:85%}.a{background:#4A2A1F}.c{background:#FFC44D;color:#1E0F0B;align-self:flex-end}
+form{display:flex;gap:8px;margin-top:10px}input{flex:1;min-width:0;padding:12px;border-radius:12px;border:1px solid #8A6455;background:#fff;color:#111;font-size:16px}button{min-height:44px;padding:10px 14px;border:0;border-radius:12px;background:#FFC44D;color:#1E0F0B;font-weight:600;font-size:15px}
+.p{background:#311A13;border-radius:12px;padding:12px;margin-bottom:8px}li{margin:2px 0}</style></head><body><main>
+<h1>Mayanfood</h1><p class="n">Demo: menú y precios inventados. No se envían pedidos reales.</p>
+<ul id="menu"></ul><div id="chat" aria-live="polite"></div>
+<form id="f"><button type="button" id="mic">Hablar</button><input id="in" aria-label="Escribe tu pedido" placeholder="dos fideos con pollo"><button>Enviar</button></form>
+<p id="aviso" class="n"></p><h2>Pedidos (CRM de prueba)</h2><div id="crm"></div>
+</main><script>
+const MENU=[{id:'pollo',n:'Fideos con pollo',p:12,re:/pollo/},{id:'veg',n:'Fideos vegetarianos',p:10,re:/vegetarian|verdura|veggie/},{id:'esp',n:'Fideos especiales Mayan',p:15,re:/especial/},{id:'ref',n:'Refresco',p:2,re:/refresco|soda|coca/},{id:'agua',n:'Agua',p:1.5,re:/\bagua/}];
+const ENVIO=5, NUM={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10};
+const norm=t=>t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+const money=v=>'$'+v.toFixed(2);
+function nuevo(){return{paso:'items',cart:{},o:{}}}
+function parse(t){const out=[];for(const part of norm(t).split(/,|\by\b|\bmas\b|\btambien\b/)){const m=MENU.find(i=>i.re.test(part));if(!m)continue;const q=part.match(/\b(\d{1,2}|un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b/);out.push([m,q?(NUM[q[1]]||+q[1]):1])}return out}
+const lineas=s=>MENU.filter(i=>s.cart[i.id]).map(i=>s.cart[i.id]+' x '+i.n);
+const total=s=>MENU.reduce((a,i)=>a+i.p*(s.cart[i.id]||0),0)+(s.o.tipo==='Entrega'?ENVIO:0);
+function responder(s,texto){const t=norm(texto);
+ if(/cancelar|empezar de nuevo/.test(t)){Object.assign(s,nuevo());return{say:'Pedido cancelado. ¿Qué te gustaría pedir?'}}
+ if(s.paso==='items'){const f=parse(t);
+  if(f.length){f.forEach(([m,q])=>{if(q>0)s.cart[m.id]=(s.cart[m.id]||0)+q});return{say:'Anotado: '+lineas(s).join(', ')+'. ¿Algo más? Si es todo, di "eso es todo".'}}
+  if(/eso es todo|nada mas|^no\b|listo/.test(t)){if(!lineas(s).length)return{say:'Aún no tengo nada anotado. ¿Qué te preparo?'};s.paso='tipo';return{say:'¿Lo recoges o te lo entregamos? La entrega cuesta '+money(ENVIO)+'.'}}
+  if(/menu|precio|que tienen|que hay/.test(t))return{say:'Tenemos '+MENU.map(i=>i.n+' a '+money(i.p)).join(', ')+'.'};
+  if(/fideo/.test(t))return{say:'¿Cuáles fideos: con pollo, vegetarianos o especiales?'};
+  return{say:'No entendí. Puedes decir "dos fideos con pollo y un refresco".'}}
+ if(s.paso==='tipo'){if(/entreg|domicilio|envi/.test(t)){s.o.tipo='Entrega';s.paso='dir';return{say:'¿A qué dirección?'}}if(/recog|paso|llevar|local/.test(t)){s.o.tipo='Recoger';s.paso='nombre';return{say:'¿A nombre de quién?'}}return{say:'Dime "recoger" o "entrega".'}}
+ if(s.paso==='dir'){s.o.dir=texto.trim();s.paso='nombre';return{say:'¿A nombre de quién?'}}
+ if(s.paso==='nombre'){s.o.nombre=texto.trim();s.paso='pago';return{say:'¿Pagas en efectivo o con tarjeta?'}}
+ if(s.paso==='pago'){if(/efectivo|cash/.test(t))s.o.pago='Efectivo';else if(/tarjeta/.test(t))s.o.pago='Tarjeta';else return{say:'Dime "efectivo" o "tarjeta".'};s.paso='confirmar';return{say:'Confirmo: '+lineas(s).join(', ')+'. '+s.o.tipo+', pago con '+s.o.pago.toLowerCase()+'. Total '+money(total(s))+'. ¿Está correcto?'}}
+ if(/^(si|correcto|confirm|claro|dale)/.test(t)){const pedido={...s.o,lineas:lineas(s),total:total(s),estado:0};Object.assign(s,nuevo());return{say:'Listo, '+pedido.nombre+'. Tu pedido de prueba quedó registrado.',pedido}}
+ if(/^no\b/.test(t)){Object.assign(s,nuevo());return{say:'De acuerdo, empecemos de nuevo. ¿Qué te preparo?'}}
+ return{say:'¿Confirmas el pedido? Di sí o no.'}}
+
+const $=i=>document.getElementById(i),EST=['Nuevo','Preparando','Entregado'];let s=nuevo(),pedidos=[];
+try{pedidos=JSON.parse(localStorage.getItem('mf_demo'))||[]}catch(e){}
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=txt;return e}
+MENU.forEach(i=>$('menu').append(el('li','',i.n+': '+money(i.p))));$('menu').append(el('li','','Entrega: '+money(ENVIO)));
+function msg(c,t){$('chat').append(el('div',c,t));$('chat').scrollTop=1e9}
+function voz(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='es-US';speechSynthesis.speak(u)}catch(e){}}
+function pintar(){const c=$('crm');c.textContent='';if(!pedidos.length)c.append(el('p','','Todavía no hay pedidos.'));pedidos.forEach(p=>{const d=el('div','p','');d.append(el('strong','',p.nombre+' · '+money(p.total)),el('div','',p.lineas.join(', ')),el('div','',p.tipo+(p.dir?': '+p.dir:'')+' · '+p.pago));const b=el('button','','Estado: '+EST[p.estado]);b.onclick=()=>{p.estado=(p.estado+1)%3;guardar()};d.append(b);c.append(d)})}
+function guardar(){try{localStorage.setItem('mf_demo',JSON.stringify(pedidos))}catch(e){}pintar()}
+function enviar(t){if(!t.trim())return;msg('c',t);const r=responder(s,t);msg('a',r.say);voz(r.say);if(r.pedido){pedidos.unshift(r.pedido);guardar()}}
+$('f').onsubmit=e=>{e.preventDefault();enviar($('in').value);$('in').value=''};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,sinMic=()=>$('aviso').textContent='No pude usar el micrófono. Revisa el permiso en Chrome o escribe tu pedido.';
+$('mic').onclick=()=>{if(!SR)return sinMic();try{const r=new SR();r.lang='es-US';r.onresult=e=>enviar(e.results[0][0].transcript);r.onerror=sinMic;r.onend=()=>$('mic').textContent='Hablar';r.start();$('mic').textContent='Escuchando'}catch(e){sinMic()}};
+msg('a','Hola, soy el agente de pedidos de Mayanfood. ¿Qué te gustaría pedir?');pintar();
+</script></body></html>
